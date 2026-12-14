@@ -54,6 +54,7 @@ import ItemTransactionsModal from "./components/ItemTransactionsModal.vue";
 import AutoProcessTransactionsModal from "./components/AutoProcessTransactionsModal.vue";
 import ToastStack from "./components/Toast.vue";
 import PotCompensationBanner from "./components/PotCompensationBanner.vue";
+import NewYearIncreaseBlock from "./components/NewYearIncreaseBlock.vue";
 import PotSettlementModal from "./components/PotSettlementModal.vue";
 import TransactionDetailModal from "./components/TransactionDetailModal.vue";
 import type { AutoProcessSaveAssignment } from "./services/transactionLinkSuggestions";
@@ -1418,6 +1419,11 @@ function closeSavingsGoalModal() {
           :needs="potCompensationNeeds"
           :month-name="currentMonth.monthName"
           @select="openPotFromCompensation"
+        />
+        <NewYearIncreaseBlock
+          v-if="activeTab !== 'prognoses' && currentMonth"
+          :month="currentMonth"
+          @adjust="handleOpenEditBudgetItem"
         />
         <DashboardView
           v-if="activeTab === 'dashboard'"
