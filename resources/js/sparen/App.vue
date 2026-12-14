@@ -83,6 +83,12 @@ import {
   reportingPeriodForMonth,
 } from "./month";
 import {
+  appendMonthsThrough,
+  forecastYearsAfter,
+  limitToPrimaryOrForecast,
+  replaceBudgetYears,
+} from "./forecastNavigation";
+import {
   isUnlinkedTransaction,
   matchingUnlinkedTransactions,
   transactionMatchesRule,
@@ -126,6 +132,7 @@ const DISCONNECTED_CHECKING_ACCOUNT: BankAccount = {
 const { activeTab, setActiveTab } = useSparenRoute();
 const selectedMonthId = ref("aug");
 const selectedYear = ref(2026);
+const primaryYear = ref(2026);
 const baseMonthlyBudgets = ref<MonthlyBudget[]>(INITIAL_MONTHLY_BUDGETS);
 const categories = ref<CategoryDefinition[]>(DEFAULT_CATEGORY_DEFINITIONS);
 const transactions = ref<Transaction[]>([]);
@@ -167,32 +174,75 @@ const detailTransaction = computed(() => {
   return transactions.value.find((tx) => tx.id === selected.id) ?? selected;
 });
 
-function applyRemoteState(data: Record<string, unknown>) {
+function reportingThrough(data: Record<string, unknown>): string | null {
+  const reporting = data.reporting as { throughMonth?: string | null } | undefined;
+
+  return reporting?.throughMonth ?? null;
+}
+
+function applyRemoteState(data: Record<string, unknown>, options?: { preserveSelection?: boolean }) {
+  const monthId = selectedMonthId.value;
+  const year = selectedYear.value;
   if (data.reporting) {
     applyReportingSettings(data.reporting as { startDayOfMonth: number });
     const reporting = data.reporting as {
       defaultMonthId?: string;
       defaultYear?: number;
     };
-    if (reporting.defaultMonthId) {
-      selectedMonthId.value = reporting.defaultMonthId;
-    }
     if (reporting.defaultYear) {
-      selectedYear.value = reporting.defaultYear;
+      primaryYear.value = reporting.defaultYear;
+    }
+    if (!options?.preserveSelection) {
+      if (reporting.defaultMonthId) {
+        selectedMonthId.value = reporting.defaultMonthId;
+      }
+      if (reporting.defaultYear) {
+        selectedYear.value = reporting.defaultYear;
+      }
     }
   }
   if (data.categories) categories.value = data.categories as CategoryDefinition[];
-  if (data.monthlyBudgets) baseMonthlyBudgets.value = data.monthlyBudgets as MonthlyBudget[];
+  if (data.monthlyBudgets) {
+    baseMonthlyBudgets.value = replaceBudgetYears(
+      baseMonthlyBudgets.value,
+      data.monthlyBudgets as MonthlyBudget[]
+    );
+  }
   if (data.transactions) transactions.value = data.transactions as Transaction[];
   if (data.rules) rules.value = data.rules as Rule[];
   if (data.bankAccounts) bankAccounts.value = data.bankAccounts as BankAccount[];
   if (data.savingsGoals) savingsGoals.value = data.savingsGoals as SavingsGoal[];
   if (data.savingsHistory) savingsHistory.value = data.savingsHistory as SavingsRow[];
+  if (options?.preserveSelection) {
+    selectedMonthId.value = monthId;
+    selectedYear.value = year;
+  }
+}
+
+async function ensureForecastYears(throughMonth: string | null) {
+  const year = primaryYear.value;
+  for (const nextYear of forecastYearsAfter(year, throughMonth)) {
+    const extra = await loadSparenState(nextYear);
+    baseMonthlyBudgets.value = appendMonthsThrough(
+      baseMonthlyBudgets.value,
+      (extra.monthlyBudgets ?? []) as MonthlyBudget[],
+      throughMonth ?? ""
+    );
+  }
+  baseMonthlyBudgets.value = limitToPrimaryOrForecast(baseMonthlyBudgets.value, year, throughMonth);
+}
+
+async function loadPrimaryState(preserveSelection = false) {
+  const data = await loadSparenState();
+  applyRemoteState(data, { preserveSelection });
+  await ensureForecastYears(reportingThrough(data));
+
+  return data;
 }
 
 async function refreshAfterForecast() {
   try {
-    applyRemoteState(await loadSparenState());
+    await loadPrimaryState(true);
   } catch {
     notify("error", "Begroting herladen mislukt", "De prognose is verwerkt. Herlaad de pagina om de actuele begroting te zien.");
   }
@@ -206,9 +256,8 @@ function reconcilePotDepositFlags() {
 }
 
 onMounted(() => {
-  loadSparenState()
-    .then((data) => {
-      applyRemoteState(data);
+  loadPrimaryState()
+    .then(() => {
       reconcilePotDepositFlags();
     })
     .catch(() =>
@@ -345,6 +394,10 @@ const currentMonth = computed(
     ) ||
     monthlyBudgets.value.find((m) => m.monthId === selectedMonthId.value) ||
     monthlyBudgets.value[0]
+);
+
+const yearMonths = computed(() =>
+  monthlyBudgets.value.filter((month) => month.year === (currentMonth.value?.year ?? selectedYear.value))
 );
 
 const itemTransactionsBudgetItem = computed(() => {
@@ -489,7 +542,8 @@ async function handleBankSync() {
     }
 
     if (result?.state) {
-      applyRemoteState(result.state);
+      applyRemoteState(result.state, { preserveSelection: true });
+      await ensureForecastYears(reportingThrough(result.state));
     }
 
     const stats = result?.imported;
@@ -1060,7 +1114,8 @@ async function handleSaveBudgetItemDetails(
       ...updatedData,
       estimated: updatedData.monthlyAmounts[selectedMonthId.value] ?? 0,
     });
-    applyRemoteState(result);
+    applyRemoteState(result, { preserveSelection: true });
+    await ensureForecastYears(reportingThrough(result));
     budgetRevision.value++;
     saveState.value = "saved";
     notify("success", "Begrotingspost opgeslagen", `${updatedData.name} · ${updatedData.year}`);
@@ -1307,9 +1362,15 @@ function handleAssignSavingsGoal(txId: string, goalId: string | null) {
   );
 }
 
-function handleSelectMonth(monthId: string) {
+function handleSelectMonth(monthId: string, year?: number) {
   selectedMonthId.value = monthId;
-  const month = monthlyBudgets.value.find((entry) => entry.monthId === monthId);
+  if (typeof year === "number") {
+    selectedYear.value = year;
+    return;
+  }
+  const month =
+    monthlyBudgets.value.find((entry) => entry.monthId === monthId && entry.year === selectedYear.value) ??
+    monthlyBudgets.value.find((entry) => entry.monthId === monthId);
   if (month) {
     selectedYear.value = month.year;
   }
@@ -1428,7 +1489,7 @@ function closeSavingsGoalModal() {
         <DashboardView
           v-if="activeTab === 'dashboard'"
           :current-month="currentMonth"
-          :all-months="monthlyBudgets"
+          :all-months="yearMonths"
           :transactions="transactions"
           :bank-account="primaryBankAccount"
           :savings-goals="savingsGoals"
@@ -1482,7 +1543,7 @@ function closeSavingsGoalModal() {
           :savings-goals="savingsGoals"
           :transactions="transactions"
           :current-month="currentMonth"
-          :all-months="monthlyBudgets"
+          :all-months="yearMonths"
           :on-open-add-goal="handleOpenAddSavingsGoal"
           :on-edit-goal="handleOpenEditSavingsGoal"
           :on-delete-goal="handleDeleteSavingsGoal"
@@ -1563,7 +1624,7 @@ function closeSavingsGoalModal() {
 
         <YearOverviewView
           v-if="activeTab === 'jaaroverzicht'"
-          :all-months="monthlyBudgets"
+          :all-months="yearMonths"
           :transactions="transactions"
           :savings-goals="savingsGoals"
           :bank-balance="primaryBankAccount.balance"
@@ -1615,7 +1676,7 @@ function closeSavingsGoalModal() {
       :on-close="() => (editingBudgetItem = null)"
       :item="editingBudgetItem"
       :current-month-id="selectedMonthId"
-      :all-months="monthlyBudgets"
+      :all-months="yearMonths"
       :transactions="transactions"
       :from-forecast="activeTab === 'prognoses'"
       :forecast-context="editingForecastContext"

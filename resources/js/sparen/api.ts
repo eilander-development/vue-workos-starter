@@ -29,8 +29,10 @@ export async function sparenRequest(method: string, path: string, body?: unknown
   return data;
 }
 
-export async function loadSparenState() {
-  return sparenRequest("GET", "/api/sparen/state");
+export async function loadSparenState(year?: number) {
+  const query = year === undefined ? "" : `?year=${year}`;
+
+  return sparenRequest("GET", `/api/sparen/state${query}`);
 }
 
 export async function saveBudgetItem(itemId: string, payload: Record<string, unknown>) {

@@ -90,6 +90,7 @@ test('a reduced buffer contribution compensates an income reduction and can be a
         ->and((new BudgetProjection)->resolve($buffer, '2027-05')['amount'])->toBe(400.0)
         ->and((new BudgetProjection)->resolve($buffer, '2028-05')['amount'])->toBe(400.0);
     $this->getJson('/api/sparen/state?year=2027')->assertOk()->assertJsonPath('monthlyBudgets.4.items.1.actual', 400);
+    $this->getJson('/api/sparen/state')->assertOk()->assertJsonPath('reporting.throughMonth', '2028-04');
     $this->getJson('/api/sparen/budget-items/buffer/history')->assertOk()->assertJsonPath('0.rule.value', -100);
     $this->postJson("/api/sparen/forecasts/{$record['id']}/revert", ['fromMonth' => '2027-05'])->assertOk();
     expect((new BudgetProjection)->resolve($buffer, '2027-05')['amount'])->toBe(500.0);

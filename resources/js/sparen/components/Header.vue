@@ -32,7 +32,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  selectMonth: [monthId: string];
+  selectMonth: [monthId: string, year: number];
   sync: [];
   openAddTransaction: [];
   openAddBudgetItem: [];
@@ -64,7 +64,9 @@ const save = computed(() =>
 );
 
 const currentIndex = computed(() =>
-  props.allMonths.findIndex((m) => m.monthId === props.currentMonth.monthId)
+  props.allMonths.findIndex(
+    (m) => m.monthId === props.currentMonth.monthId && m.year === props.currentMonth.year
+  )
 );
 
 const prevMonth = computed(() =>
@@ -103,7 +105,7 @@ const nextMonth = computed(() =>
           :disabled="!prevMonth"
           class="p-1.5 text-slate-400 hover:text-white disabled:opacity-30 disabled:hover:text-slate-400 transition-colors rounded-lg"
           title="Vorige maand"
-          @click="prevMonth && emit('selectMonth', prevMonth.monthId)"
+          @click="prevMonth && emit('selectMonth', prevMonth.monthId, prevMonth.year)"
         >
           <ChevronLeft class="w-4 h-4" />
         </button>
@@ -123,7 +125,7 @@ const nextMonth = computed(() =>
           :disabled="!nextMonth"
           class="p-1.5 text-slate-400 hover:text-white disabled:opacity-30 disabled:hover:text-slate-400 transition-colors rounded-lg"
           title="Volgende maand"
-          @click="nextMonth && emit('selectMonth', nextMonth.monthId)"
+          @click="nextMonth && emit('selectMonth', nextMonth.monthId, nextMonth.year)"
         >
           <ChevronRight class="w-4 h-4" />
         </button>

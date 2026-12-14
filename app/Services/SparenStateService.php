@@ -7,6 +7,7 @@ use App\Models\Budget;
 use App\Models\BudgetMonthValue;
 use App\Models\Category;
 use App\Models\EnableBankingSession;
+use App\Models\Forecast;
 use App\Models\ImportRule;
 use App\Models\SavingsGoal;
 use App\Models\Transaction;
@@ -184,6 +185,7 @@ class SparenStateService
                 'startDayOfMonth' => $this->reportingPeriod->configuredStartDay(),
                 'defaultMonthId' => $defaultMonth['monthId'],
                 'defaultYear' => $defaultMonth['year'],
+                'throughMonth' => $this->forecastThroughMonth(),
             ],
             'categories' => $categories->map(fn (Category $category) => [
                 'id' => $category->key,
@@ -633,6 +635,30 @@ class SparenStateService
             'consentDaysRemaining' => $consent['daysRemaining'] ?? null,
             'consentExpired' => (bool) ($consent['expired'] ?? true),
         ];
+    }
+
+    /**
+     * Last month of an applied forecast. The screen shows twelve months from its start.
+     */
+    private function forecastThroughMonth(): ?string
+    {
+        if (! Schema::connection('catalog')->hasTable('forecasts')) {
+            return null;
+        }
+
+        $latest = null;
+        foreach (Forecast::query()->whereNotNull('applied_at')->whereNull('reverted_at')->get(['start_month']) as $forecast) {
+            if (! is_string($forecast->start_month) || preg_match('/^\d{4}-\d{2}$/', $forecast->start_month) !== 1) {
+                continue;
+            }
+
+            $end = CarbonImmutable::createFromFormat('!Y-m', $forecast->start_month)->addMonths(11)->format('Y-m');
+            if ($latest === null || $end > $latest) {
+                $latest = $end;
+            }
+        }
+
+        return $latest;
     }
 
     private function savingsHistory(int $year, $transactions, $goals): array
